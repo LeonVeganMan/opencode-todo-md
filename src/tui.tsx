@@ -896,6 +896,9 @@ function openHelpDialog(context: ReturnType<typeof usePlugin>) {
   void context.ui.dialog.show(() => guarded("help", () => <HelpDialog close={() => context.ui.dialog.clear()} />), () => {})
 }
 
+// The notes dialog is xlarge (116 columns); the note takes the space the other cells do not need.
+const NOTE_WIDTH = 68
+
 function NotesDialog(props: { sessionID: string; close: () => void }) {
   const context = usePlugin()
   const directory = directoryOf(context, props.sessionID)
@@ -1106,7 +1109,7 @@ function NotesDialog(props: { sessionID: string; close: () => void }) {
       <box flexDirection="row" gap={1}>
         <text>{"  "}</text>
         <text width={4} fg={theme().textMuted}><b>#id</b></text>
-        <text width={40} fg={theme().textMuted}><b>note</b></text>
+        <text width={NOTE_WIDTH} fg={theme().textMuted}><b>note</b></text>
         <text width={14} fg={theme().textMuted}><b>tags</b></text>
         <text width={16} fg={theme().textMuted}><b>remind</b></text>
       </box>
@@ -1129,7 +1132,7 @@ function NotesDialog(props: { sessionID: string; close: () => void }) {
               <box flexDirection="row" gap={1}>
                 <text>{index() === at() ? "▸ " : "  "}</text>
                 <text width={4} fg={theme().textMuted}>{`#${note.id}`}</text>
-                <text width={40}>{clip(note.content, 40)}</text>
+                <text width={NOTE_WIDTH}>{clip(note.content, NOTE_WIDTH)}</text>
                 <text width={14} fg={theme().info}>{clip(tagsOf(note.content).join(" "), 14) || "—"}</text>
                 <text width={16} fg={remindColor(note)}>{note.remind ?? "—"}</text>
               </box>
@@ -1146,7 +1149,7 @@ function NotesDialog(props: { sessionID: string; close: () => void }) {
 
 function openNotesDialog(context: ReturnType<typeof usePlugin>, sessionID: string) {
   context.ui.dialog.clear()
-  context.ui.dialog.set({ size: "large", centered: true })
+  context.ui.dialog.set({ size: "xlarge", centered: true })
   void context.ui.dialog.show(() => guarded("notes", () => <NotesDialog sessionID={sessionID} close={() => context.ui.dialog.clear()} />), () => {})
 }
 
