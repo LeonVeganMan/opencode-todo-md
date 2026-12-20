@@ -114,5 +114,6 @@ npm: https://www.npmjs.com/package/opencode-todo-md
 - The help dialog carries the symbol legend.
 - Render errors in the sidebar and dialogs go to `~/.local/state/opencode/todo-md-errors.log` instead of vanishing.
 
-Status: v0.1.21, 80 unit tests. The TUI half (sidebar strip and `/todo`) loads at TUI startup: restart `opencode`, or
+Status: v0.2.0, 80 unit tests. The TUI half (sidebar strip and `/todo`) loads at TUI startup and the Desktop half
+(Todo panel) on Desktop start: restart `opencode`, or
 run `/reload`, after installing or updating.
