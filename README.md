@@ -148,6 +148,13 @@ no checkboxes shows `Todo · no tasks` instead of nothing. Long task texts are c
 Markers: `•` in progress, `[·]` due today or within two days, `[!]` overdue. The row colour is the priority (red for
 high, yellow for medium, muted for low); an overdue task is red regardless of priority.
 
+### Desktop (GUI)
+
+The package also ships a Desktop GUI part (`./gui-experimental`): a **Todo** side panel over the same `TODO.md` and
+`opencode-notes.md`, opened from the palette with `Todo: Toggle panel` (or `/todo`). Tasks toggle done/open from
+their checkbox, `+ Task` and `+ Note` prompt for text, and a note's `×` deletes it. Editing text, priority and due
+dates, renumbering, import and settings remain TUI-only for now; both clients read and write the same files.
+
 ## Notes
 
 Notes are ideas, reminders and links that belong to the project but are not tasks: they have no state, no priority and
@@ -287,6 +294,15 @@ Releases: bump the version, add a `## What's new in X` section to `ANNOUNCE.md`,
 workflow builds the GitHub Release body from that section with `scripts/release-body.ts`, so the notes live in one place.
 
 ## Changelog
+
+### 0.2.0
+
+- Desktop GUI part: a Todo side panel (`Todo: Toggle panel`, `/todo`, `/todo-add`, `/note-add`) over the same
+  `TODO.md` and `opencode-notes.md`, with task toggle, add task/note and note delete.
+
+### 0.1.21
+
+- The notes dialog gives the note column room to breathe: 68 characters instead of 40, in a dialog wide enough to show it.
 
 ### 0.1.20
 

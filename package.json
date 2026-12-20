@@ -22,10 +22,12 @@
   ],
   "exports": {
     ".": "./src/index.ts",
-    "./tui": "./src/tui.tsx"
+    "./tui": "./src/tui.tsx",
+    "./gui-experimental": "./gui/plugin.toml"
   },
   "files": [
-    "src"
+    "src",
+    "gui"
   ],
   "scripts": {
     "test": "bun test",

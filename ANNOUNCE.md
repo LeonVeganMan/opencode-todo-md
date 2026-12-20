@@ -57,6 +57,11 @@ npm: https://www.npmjs.com/package/opencode-todo-md
 - The list scrolls instead of paging: the cursor walks every task and the view follows it.
 - Settings values are clipped to their column, `Save to` shows `global` or `project`, and the dialog centres itself at mount.
 
+## What's new in 0.2.0
+
+- Desktop gets a GUI panel (`./gui-experimental`): the same `TODO.md` and `opencode-notes.md` in a side panel,
+  with toggle, add-task and add/remove-note. The TUI dialogs stay the full editor.
+
 ## What's new in 0.1.21
 
 - The notes dialog gives the note column room to breathe: 68 characters instead of 40, in a dialog wide enough to show it.

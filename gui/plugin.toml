@@ -1,0 +1,7 @@
+id = "opencode-todo-md"
+name = "Todo"
+version = "1.0.0"
+contract = "1.22"
+entry = "init.ts"
+description = "Project TODO.md and notes panel for OpenCode Desktop"
+capabilities = ["workspace-write"]
