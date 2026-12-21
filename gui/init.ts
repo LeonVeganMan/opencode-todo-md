@@ -404,7 +404,7 @@ export default plugin.defineWindow((ctx) => {
   ctx.AddDialog({
     id: "edit-text",
     title: "Edit text",
-    size: "large",
+    size: "normal",
     render: (view: any) =>
       view.Memo("edit-text", `${editSeq}`, () =>
         ui.col({ gap: 10, pad: 12, h: "full" }, [
