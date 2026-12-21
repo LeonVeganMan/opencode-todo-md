@@ -293,32 +293,31 @@ export default plugin.defineWindow((ctx) => {
           ]),
           ...(todos.length
             ? todos.map((todo, i) =>
-                ui.col({ gap: 2 }, [
-                  ui.row({ gap: 8 }, [
-                    ui.checkbox({
-                      text: "",
-                      checked: todo.status === "completed",
-                      disabled: todo.status === "cancelled" || todo.status === "in_progress",
-                      onChange: view.Handler(() => void toggleAt(i)),
-                    }),
-                    ui.text(todo.content, { color: todo.status === "completed" ? "text-weak" : undefined }),
-                    ...(todo.priority
-                      ? [
-                          ui.badge({
-                            text: todo.priority,
-                            variant: todo.priority === "high" ? "danger" : todo.priority === "medium" ? "warning" : "neutral",
-                          }),
-                        ]
-                      : []),
-                    ...(todo.due
-                      ? [ui.badge({ text: `${isOverdue(todo) ? "overdue" : "due"} ${todo.due}`, variant: isOverdue(todo) ? "danger" : "neutral" })]
-                      : []),
-                  ]),
-                  ui.row({ gap: 6 }, [
-                    ui.spacer(),
-                    ui.button({ text: "Edit", size: "small", variant: "ghost", onPress: view.Handler(() => void editContent(i)) }),
-                    ui.button({ text: "Prio", size: "small", variant: "ghost", onPress: view.Handler(() => void cyclePriority(i)) }),
-                    ui.button({ text: todo.due ? "Due" : "+Due", size: "small", variant: "ghost", onPress: view.Handler(() => void changeDue(i)) }),
+                ui.row({ gap: 8 }, [
+                  ui.checkbox({
+                    text: "",
+                    checked: todo.status === "completed",
+                    disabled: todo.status === "cancelled" || todo.status === "in_progress",
+                    onChange: view.Handler(() => void toggleAt(i)),
+                  }),
+                  ui.col({ gap: 2, w: "full" }, [
+                    ui.text(todo.content, { color: todo.status === "completed" ? "text-weak" : undefined, wrap: true }),
+                    ui.row({ gap: 6 }, [
+                      ui.button({
+                        text: todo.priority ?? "Prio",
+                        size: "small",
+                        variant: "ghost",
+                        onPress: view.Handler(() => void cyclePriority(i)),
+                      }),
+                      ui.button({
+                        text: todo.due ?? "+Due",
+                        size: "small",
+                        variant: "ghost",
+                        onPress: view.Handler(() => void changeDue(i)),
+                      }),
+                      ...(todo.due && isOverdue(todo) ? [ui.badge({ text: "overdue", variant: "danger" })] : []),
+                      ui.button({ text: "Edit", size: "small", variant: "ghost", onPress: view.Handler(() => void editContent(i)) }),
+                    ]),
                   ]),
                 ]),
               )
