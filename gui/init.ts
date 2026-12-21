@@ -398,8 +398,7 @@ export default plugin.defineWindow((ctx) => {
                               }),
                             ]
                           : []),
-                        ui.spacer(),
-                        ui.button({ text: "⋯", size: "small", variant: "ghost", onPress: view.Handler(() => void rowActions(i)) }),
+                        ui.button({ text: "...", size: "small", variant: "ghost", onPress: view.Handler(() => void rowActions(i)) }),
                       ]),
                     ]),
                   ]),
