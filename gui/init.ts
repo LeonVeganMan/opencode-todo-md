@@ -118,6 +118,23 @@ export default plugin.defineWindow((ctx) => {
     await editFields(index, { due: value || undefined })
   }
 
+  async function rowActions(index: number) {
+    const todo = todos[index]
+    if (!todo) return
+    const choice = await Dialog.SelectAsync({
+      title: "Task actions",
+      body: todo.content,
+      options: [
+        { value: "edit", label: "Edit text" },
+        { value: "priority", label: `Priority: ${todo.priority ?? "none"}`, description: "Cycle none → low → medium → high" },
+        { value: "due", label: `Due: ${todo.due ?? "none"}`, description: "Set or clear the due date" },
+      ],
+    })
+    if (choice === "edit") await editContent(index)
+    else if (choice === "priority") await cyclePriority(index)
+    else if (choice === "due") await changeDue(index)
+  }
+
   async function renumberAll() {
     if (!directory || todos.length === 0) return
     const ok = await Dialog.ConfirmAsync({
@@ -272,6 +289,8 @@ export default plugin.defineWindow((ctx) => {
     await saveNotesText(removed.text)
   }
 
+  let filter: "all" | "open" | "done" | "overdue" = "all"
+
   ctx.AddPanel({
     id: "todo",
     title: "Todo",
@@ -282,6 +301,17 @@ export default plugin.defineWindow((ctx) => {
     render: (view: any, props: { sessionId: string }) =>
       view.Memo("todo-panel", `${props.sessionId}:${changed.Version()}`, () => {
         const open = todos.filter((todo) => todo.status !== "completed" && todo.status !== "cancelled").length
+        const visible = todos
+          .map((todo, index) => ({ todo, index }))
+          .filter(({ todo }) =>
+            filter === "all"
+              ? true
+              : filter === "open"
+                ? todo.status !== "completed" && todo.status !== "cancelled"
+                : filter === "done"
+                  ? todo.status === "completed" || todo.status === "cancelled"
+                  : isOverdue(todo),
+          )
         return ui.col({ gap: 10, pad: 12 }, [
           ui.row({ gap: 8 }, [
             ui.text("Todo", { weight: "semibold" }),
@@ -291,37 +321,57 @@ export default plugin.defineWindow((ctx) => {
             ui.button({ text: "Import", size: "small", variant: "ghost", onPress: view.Handler(() => void importBulletsNow()) }),
             ui.button({ text: "+ Task", size: "small", onPress: view.Handler(() => void addTask()) }),
           ]),
-          ...(todos.length
-            ? todos.map((todo, i) =>
-                ui.row({ gap: 8 }, [
-                  ui.checkbox({
-                    text: "",
-                    checked: todo.status === "completed",
-                    disabled: todo.status === "cancelled" || todo.status === "in_progress",
-                    onChange: view.Handler(() => void toggleAt(i)),
-                  }),
-                  ui.col({ gap: 2, w: "full" }, [
-                    ui.text(todo.content, { color: todo.status === "completed" ? "text-weak" : undefined, wrap: true }),
-                    ui.row({ gap: 6 }, [
-                      ui.button({
-                        text: todo.priority ?? "Prio",
-                        size: "small",
-                        variant: "ghost",
-                        onPress: view.Handler(() => void cyclePriority(i)),
-                      }),
-                      ui.button({
-                        text: todo.due ?? "+Due",
-                        size: "small",
-                        variant: "ghost",
-                        onPress: view.Handler(() => void changeDue(i)),
-                      }),
-                      ...(todo.due && isOverdue(todo) ? [ui.badge({ text: "overdue", variant: "danger" })] : []),
-                      ui.button({ text: "Edit", size: "small", variant: "ghost", onPress: view.Handler(() => void editContent(i)) }),
+          ui.segmented({
+            items: [
+              { id: "all", label: "All" },
+              { id: "open", label: "Open" },
+              { id: "done", label: "Done" },
+              { id: "overdue", label: "Overdue" },
+            ],
+            value: filter,
+            showLabels: true,
+            onChange: view.Handler((event: any) => {
+              filter = event.value
+              changed.Fire()
+            }),
+          }),
+          ...(todos.length === 0
+            ? [ui.text("No tasks yet", { color: "text-weak" })]
+            : visible.length === 0
+              ? [ui.text(`No ${filter} tasks`, { color: "text-weak" })]
+              : visible.map(({ todo, index: i }) =>
+                  ui.row({ gap: 8 }, [
+                    ui.checkbox({
+                      text: "",
+                      checked: todo.status === "completed",
+                      disabled: todo.status === "cancelled" || todo.status === "in_progress",
+                      onChange: view.Handler(() => void toggleAt(i)),
+                    }),
+                    ui.col({ gap: 2, w: "full" }, [
+                      ui.text(todo.content, { color: todo.status === "completed" ? "text-weak" : undefined, wrap: true }),
+                      ui.row({ gap: 6 }, [
+                        ...(todo.priority
+                          ? [
+                              ui.badge({
+                                text: todo.priority,
+                                variant: todo.priority === "high" ? "danger" : todo.priority === "medium" ? "warning" : "neutral",
+                              }),
+                            ]
+                          : []),
+                        ...(todo.due
+                          ? [
+                              ui.badge({
+                                text: isOverdue(todo) ? `overdue ${todo.due}` : todo.due,
+                                variant: isOverdue(todo) ? "danger" : "neutral",
+                              }),
+                            ]
+                          : []),
+                        ui.spacer(),
+                        ui.button({ text: "⋯", size: "small", variant: "ghost", onPress: view.Handler(() => void rowActions(i)) }),
+                      ]),
                     ]),
                   ]),
-                ]),
-              )
-            : [ui.text("No tasks yet", { color: "text-weak" })]),
+                )),
           ui.divider(),
           ui.row({ gap: 8 }, [
             ui.text("Notes", { weight: "semibold" }),
