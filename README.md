@@ -154,7 +154,7 @@ The package also ships a Desktop GUI part (`./gui-experimental`): a **Todo** sid
 `opencode-notes.md`, opened from the palette with `Todo: Toggle panel` (or `/todo`). Tasks toggle done/open from
 their checkbox, each row carries a `...` menu (edit text, cycle priority, set/clear due date, delete task) beside its priority and due
 badges, a filter bar (All / Open / Done / Overdue) narrows the list, `+ Task` and
-`+ Note` prompt for text, notes carry Edit and `×` (delete), and **Renumber** rewrites every id as 1..N after a confirmation,
+`+ Note` prompt for text, notes carry the same `...` menu (edit text, delete), and **Renumber** rewrites every id as 1..N after a confirmation,
 in the same order as the TUI. The panel scrolls vertically when the list overflows, and Import plus a settings page
 mirroring every TUI field are included; both clients read and write the same files.
 

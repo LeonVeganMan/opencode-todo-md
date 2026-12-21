@@ -321,6 +321,30 @@ export default plugin.defineWindow((ctx) => {
     if (updated.note) await saveNotesText(updated.text)
   }
 
+  async function noteActions(id: number) {
+    const note = notes.find((entry) => entry.id === id)
+    if (!note) return
+    const choice = await Dialog.SelectAsync({
+      title: "Note actions",
+      body: note.content,
+      options: [
+        { value: "edit", label: "Edit text" },
+        { value: "delete", label: "Delete note", description: "Removes this line from opencode-notes.md" },
+      ],
+    })
+    if (choice === "edit") await editNote(id)
+    else if (choice === "delete") {
+      const ok = await Dialog.ConfirmAsync({
+        title: "Delete note",
+        body: `Remove this line from opencode-notes.md?\n\n${note.content}`,
+        confirmLabel: "Delete",
+      })
+      if (!ok) return
+      await removeNote(id)
+      Toast.Success("Note deleted")
+    }
+  }
+
   let filter: "all" | "open" | "done" | "overdue" = "all"
 
   ctx.AddPanel({
@@ -411,14 +435,14 @@ export default plugin.defineWindow((ctx) => {
           ]),
           ...(notes.length
             ? notes.map((note) =>
-                ui.row({ gap: 8 }, [
+                ui.col({ gap: 2, w: "full" }, [
                   ui.text(`#${note.id} ${note.content}`, { color: isNoteDue(note) ? undefined : "text-weak", wrap: true }),
-                  ...(note.remind
-                    ? [ui.badge({ text: `${isNoteDue(note) ? "due" : "remind"} ${note.remind}`, variant: isNoteDue(note) ? "danger" : "neutral" })]
-                    : []),
-                  ui.spacer(),
-                  ui.button({ text: "Edit", size: "small", variant: "ghost", onPress: view.Handler(() => void editNote(note.id)) }),
-                  ui.button({ text: "×", size: "small", variant: "ghost", onPress: view.Handler(() => void removeNote(note.id)) }),
+                  ui.row({ gap: 6 }, [
+                    ...(note.remind
+                      ? [ui.badge({ text: `${isNoteDue(note) ? "due" : "remind"} ${note.remind}`, variant: isNoteDue(note) ? "danger" : "neutral" })]
+                      : []),
+                    ui.button({ text: "...", size: "small", variant: "ghost", onPress: view.Handler(() => void noteActions(note.id)) }),
+                  ]),
                 ]),
               )
             : [ui.text("No notes", { color: "text-weak" })]),
