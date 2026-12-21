@@ -482,6 +482,12 @@ export default plugin.defineWindow((ctx) => {
           .filter(({ todo }) => !tagFilter || tagsOf(todo.content).includes(tagFilter))
         const visibleNotes = tagFilter ? notes.filter((note) => tagsOf(note.content).includes(tagFilter)) : notes
         const allTags = [...new Set([...todos.flatMap((todo) => tagsOf(todo.content)), ...notes.flatMap((note) => tagsOf(note.content))])].sort()
+        const tagCounts = new Map<string, number>()
+        for (const item of [...todos, ...notes]) for (const tag of tagsOf(item.content)) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
+        const topTags = [...tagCounts.entries()]
+          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+          .slice(0, 4)
+          .map(([tag]) => tag)
         return ui.col({ gap: 10, pad: 12, h: "full", scrollY: true }, [
           ui.row({ gap: 8 }, [
             ui.text("Todo", { weight: "semibold" }),
@@ -493,13 +499,30 @@ export default plugin.defineWindow((ctx) => {
           ]),
           ...(allTags.length
             ? [
-                ui.row({ gap: 8 }, [
+                ui.row({ gap: 6 }, [
                   ui.button({
-                    text: tagFilter ? `Tag: ${tagFilter}` : "Tag: all",
+                    text: "All",
                     size: "small",
-                    variant: "ghost",
-                    onPress: view.Handler(() => void openTagSelect(allTags)),
+                    ...(tagFilter ? { variant: "ghost" as const } : {}),
+                    onPress: view.Handler(() => {
+                      tagFilter = undefined
+                      changed.Fire()
+                    }),
                   }),
+                  ...topTags.map((tag) =>
+                    ui.button({
+                      text: tag,
+                      size: "small",
+                      ...(tagFilter === tag ? {} : { variant: "ghost" as const }),
+                      onPress: view.Handler(() => {
+                        tagFilter = tagFilter === tag ? undefined : tag
+                        changed.Fire()
+                      }),
+                    }),
+                  ),
+                  ...(allTags.length > 4
+                    ? [ui.button({ text: "More", size: "small", variant: "ghost", onPress: view.Handler(() => void openTagSelect(allTags)) })]
+                    : []),
                 ]),
               ]
             : []),
