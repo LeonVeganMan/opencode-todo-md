@@ -15,6 +15,10 @@ export default plugin.defineWindow((ctx) => {
   const Toast = ctx.GetService("Toast")
   const Process = ctx.GetService("Process")
   const changed = ctx.CreateSignal()
+  const textEditor = ctx.CreateEditor("")
+  let editTarget: { kind: "todo"; index: number } | { kind: "note"; id: number } | undefined
+  let editSeq = 0
+  let lastTextPress: { key: string; at: number } | undefined
 
   let directory = ""
   let todos: Todo[] = []
@@ -85,12 +89,45 @@ export default plugin.defineWindow((ctx) => {
     await saveTodos(todos.map((item, i) => (i === index ? { ...item, ...patch } : item)))
   }
 
-  async function editContent(index: number) {
-    const todo = todos[index]
-    if (!todo) return
-    const text = await Dialog.PromptAsync({ title: "Edit task", initial: todo.content })
-    if (!text?.trim() || text.trim() === todo.content) return
-    await editFields(index, { content: text.trim() })
+  function openTextEditor(target: NonNullable<typeof editTarget>) {
+    const content =
+      target.kind === "todo" ? todos[target.index]?.content : notes.find((entry) => entry.id === target.id)?.content
+    if (content === undefined) return
+    editTarget = target
+    editSeq++
+    textEditor.SetText(content)
+    Dialog.Open("edit-text")
+    textEditor.Focus()
+  }
+
+  async function saveTextEditor() {
+    const target = editTarget
+    // Checklist and note lines are single-line formats: fold editor line breaks back to spaces.
+    const text = textEditor.Text().replace(/\s*\n\s*/g, " ").trim()
+    Dialog.Close()
+    if (!target || !text) return
+    if (target.kind === "todo") {
+      if (todos[target.index]?.content !== text) await editFields(target.index, { content: text })
+    } else {
+      const before = notes.find((entry) => entry.id === target.id)
+      const updated = updateNote(notesText, target.id, { content: text })
+      if (updated.note && before && updated.note.content !== before.content) await saveNotesText(updated.text)
+    }
+  }
+
+  // The host has no double-press handler: a second press on the same text within 500ms opens the editor.
+  function textPress(key: string, open: () => void) {
+    const now = Date.now()
+    if (lastTextPress?.key === key && now - lastTextPress.at < 500) {
+      lastTextPress = undefined
+      open()
+      return
+    }
+    lastTextPress = { key, at: now }
+  }
+
+  function editContent(index: number) {
+    if (todos[index]) openTextEditor({ kind: "todo", index })
   }
 
   async function cyclePriority(index: number) {
@@ -312,13 +349,8 @@ export default plugin.defineWindow((ctx) => {
     await saveNotesText(removed.text)
   }
 
-  async function editNote(id: number) {
-    const note = notes.find((entry) => entry.id === id)
-    if (!note) return
-    const text = await Dialog.PromptAsync({ title: "Edit note", initial: note.content })
-    if (!text?.trim() || text.trim() === note.content) return
-    const updated = updateNote(notesText, id, { content: text.trim() })
-    if (updated.note) await saveNotesText(updated.text)
+  function editNote(id: number) {
+    if (notes.some((entry) => entry.id === id)) openTextEditor({ kind: "note", id })
   }
 
   async function noteActions(id: number) {
@@ -346,6 +378,23 @@ export default plugin.defineWindow((ctx) => {
   }
 
   let filter: "all" | "open" | "done" | "overdue" = "all"
+
+  ctx.AddDialog({
+    id: "edit-text",
+    title: "Edit text",
+    size: "large",
+    render: (view: any) =>
+      view.Memo("edit-text", `${editSeq}`, () =>
+        ui.col({ gap: 10, pad: 12, h: "full" }, [
+          ui.field({ editor: textEditor, multiline: true, placeholder: "Text" }),
+          ui.row({ gap: 8 }, [
+            ui.spacer(),
+            ui.button({ text: "Cancel", variant: "ghost", onPress: view.Handler(() => Dialog.Close()) }),
+            ui.button({ text: "Save", onPress: view.Handler(() => void saveTextEditor()) }),
+          ]),
+        ]),
+      ),
+  })
 
   ctx.AddPanel({
     id: "todo",
@@ -404,26 +453,40 @@ export default plugin.defineWindow((ctx) => {
                       onChange: view.Handler(() => void toggleAt(i)),
                     }),
                     ui.col({ gap: 2, w: "full" }, [
-                      ui.text(`${todo.id ? `#${todo.id} ` : ""}${todo.content}`, { color: todo.status === "completed" ? "text-weak" : undefined, wrap: true }),
                       ui.row({ gap: 6 }, [
-                        ...(todo.priority
-                          ? [
-                              ui.badge({
-                                text: `● ${todo.priority.toUpperCase()}`,
-                                variant: todo.priority === "high" ? "danger" : todo.priority === "medium" ? "warning" : "neutral",
-                              }),
-                            ]
-                          : []),
-                        ...(todo.due
-                          ? [
-                              ui.badge({
-                                text: isOverdue(todo) ? `overdue ${todo.due}` : todo.due,
-                                variant: isOverdue(todo) ? "danger" : "neutral",
-                              }),
-                            ]
-                          : []),
+                        ui.text(`${todo.id ? `#${todo.id} ` : ""}${todo.content}`, {
+                          color: todo.status === "completed" ? "text-weak" : undefined,
+                          wrap: true,
+                          maxLines: 2,
+                          grow: 1,
+                          shrink: true,
+                          minW: 0,
+                          onPress: view.Handler(() => textPress(`todo:${i}`, () => editContent(i))),
+                        }),
                         ui.button({ text: "...", size: "small", variant: "ghost", onPress: view.Handler(() => void rowActions(i)) }),
                       ]),
+                      ...(todo.priority || todo.due
+                        ? [
+                            ui.row({ gap: 6 }, [
+                              ...(todo.priority
+                                ? [
+                                    ui.badge({
+                                      text: `● ${todo.priority.toUpperCase()}`,
+                                      variant: todo.priority === "high" ? "danger" : todo.priority === "medium" ? "warning" : "neutral",
+                                    }),
+                                  ]
+                                : []),
+                              ...(todo.due
+                                ? [
+                                    ui.badge({
+                                      text: isOverdue(todo) ? `overdue ${todo.due}` : todo.due,
+                                      variant: isOverdue(todo) ? "danger" : "neutral",
+                                    }),
+                                  ]
+                                : []),
+                            ]),
+                          ]
+                        : []),
                     ]),
                   ]),
                 )),
@@ -436,13 +499,21 @@ export default plugin.defineWindow((ctx) => {
           ...(notes.length
             ? notes.map((note) =>
                 ui.col({ gap: 2, w: "full" }, [
-                  ui.text(`#${note.id} ${note.content}`, { color: isNoteDue(note) ? undefined : "text-weak", wrap: true }),
                   ui.row({ gap: 6 }, [
-                    ...(note.remind
-                      ? [ui.badge({ text: `${isNoteDue(note) ? "due" : "remind"} ${note.remind}`, variant: isNoteDue(note) ? "danger" : "neutral" })]
-                      : []),
+                    ui.text(`#${note.id} ${note.content}`, {
+                      color: isNoteDue(note) ? undefined : "text-weak",
+                      wrap: true,
+                      maxLines: 2,
+                      grow: 1,
+                      shrink: true,
+                      minW: 0,
+                      onPress: view.Handler(() => textPress(`note:${note.id}`, () => editNote(note.id))),
+                    }),
                     ui.button({ text: "...", size: "small", variant: "ghost", onPress: view.Handler(() => void noteActions(note.id)) }),
                   ]),
+                  ...(note.remind
+                    ? [ui.row({ gap: 6 }, [ui.badge({ text: `${isNoteDue(note) ? "due" : "remind"} ${note.remind}`, variant: isNoteDue(note) ? "danger" : "neutral" })])]
+                    : []),
                 ]),
               )
             : [ui.text("No notes", { color: "text-weak" })]),
