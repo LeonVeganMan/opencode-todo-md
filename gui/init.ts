@@ -538,6 +538,12 @@ export default plugin.defineWindow((ctx) => {
             ui.text("Todo", { weight: "semibold" }),
             ui.badge({ text: `${open} open` }),
             ui.spacer(),
+            ui.button({
+              text: `Sort: ${SORT_LABELS[sortMode]}`,
+              size: "small",
+              variant: "ghost",
+              onPress: view.Handler(() => void openSortSelect()),
+            }),
             ui.button({ text: "Renumber", size: "small", variant: "ghost", onPress: view.Handler(() => void renumberAll()) }),
             ui.button({ text: "Import", size: "small", variant: "ghost", onPress: view.Handler(() => void importBulletsNow()) }),
             ui.button({ text: "+ Task", size: "small", onPress: view.Handler(() => void addTask()) }),
@@ -570,13 +576,6 @@ export default plugin.defineWindow((ctx) => {
                     : []),
                 ]
               : []),
-            ui.spacer(),
-            ui.button({
-              text: `Sort: ${SORT_LABELS[sortMode]}`,
-              size: "small",
-              variant: "ghost",
-              onPress: view.Handler(() => void openSortSelect()),
-            }),
           ]),
           ui.segmented({
             items: [
