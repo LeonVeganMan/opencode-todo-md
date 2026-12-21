@@ -255,3 +255,26 @@ export function patchTodos(todos: Array<Todo>, patches: Array<TodoPatch>): Array
   }
   return out
 }
+
+// --- GUI-only additions copied from src/command.ts (renumberOrder) ---
+const PRIORITY_RANK: Record<TodoPriority, number> = { high: 0, medium: 1, low: 2 }
+const FAR_DATE = "9999-99-99"
+
+function byPriorityThenDue(a: Todo, b: Todo): number {
+  const rank = (a.priority ? PRIORITY_RANK[a.priority] : 3) - (b.priority ? PRIORITY_RANK[b.priority] : 3)
+  if (rank !== 0) return rank
+  return (a.due ?? FAR_DATE).localeCompare(b.due ?? FAR_DATE)
+}
+
+/** Open tasks first by priority and due date; completed and cancelled go to the bottom. */
+export function renumberOrder(todos: Array<Todo>): Array<number> {
+  const isClosed = (todo: Todo) => todo.status === "completed" || todo.status === "cancelled"
+  return todos
+    .map((todo, index) => ({ todo, index }))
+    .sort((a, b) => {
+      const state = Number(isClosed(a.todo)) - Number(isClosed(b.todo))
+      if (state !== 0) return state
+      return byPriorityThenDue(a.todo, b.todo) || a.index - b.index
+    })
+    .map((entry) => entry.index)
+}

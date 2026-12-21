@@ -61,6 +61,7 @@ npm: https://www.npmjs.com/package/opencode-todo-md
 
 - Desktop gets a GUI panel (`./gui-experimental`): the same `TODO.md` and `opencode-notes.md` in a side panel,
   with toggle, add-task and add/remove-note. The TUI dialogs stay the full editor.
+- The panel rows gained Edit / Prio / Due actions and a confirmed Renumber in the TUI order.
 
 ## What's new in 0.1.21
 

@@ -1,6 +1,6 @@
 import plugin from "@opencode/plugin"
 import ui from "@opencode/ui"
-import { applyChecklist, isOverdue, patchTodos, readTodos, today, type Todo } from "./checklist.ts"
+import { applyChecklist, isOverdue, patchTodos, readTodos, renumberChecklist, renumberOrder, today, type Todo } from "./checklist.ts"
 import { appendNote, deleteNote, isNoteDue, parseNotes, type Note } from "./notes.ts"
 
 // Desktop counterpart of the TUI todo/notes dialogs (v1): a side panel over
@@ -75,6 +75,69 @@ export default plugin.defineWindow((ctx) => {
     await saveTodos(next)
   }
 
+  async function editFields(
+    index: number,
+    patch: { content?: string; priority?: Todo["priority"]; due?: string },
+  ) {
+    const todo = todos[index]
+    if (!todo) return
+    await saveTodos(todos.map((item, i) => (i === index ? { ...item, ...patch } : item)))
+  }
+
+  async function editContent(index: number) {
+    const todo = todos[index]
+    if (!todo) return
+    const text = await Dialog.PromptAsync({ title: "Edit task", initial: todo.content })
+    if (!text?.trim() || text.trim() === todo.content) return
+    await editFields(index, { content: text.trim() })
+  }
+
+  async function cyclePriority(index: number) {
+    const todo = todos[index]
+    if (!todo) return
+    const order: Array<Todo["priority"]> = [undefined, "low", "medium", "high"]
+    const next = order[(order.indexOf(todo.priority) + 1) % order.length]
+    await editFields(index, { priority: next })
+  }
+
+  async function changeDue(index: number) {
+    const todo = todos[index]
+    if (!todo) return
+    const text = await Dialog.PromptAsync({
+      title: "Due date",
+      placeholder: "YYYY-MM-DD (empty clears)",
+      initial: todo.due ?? "",
+    })
+    if (text === null || text === undefined) return
+    const value = text.trim()
+    if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      Toast.Error("Todo: invalid due date", "Use YYYY-MM-DD, or empty to clear.")
+      return
+    }
+    await editFields(index, { due: value || undefined })
+  }
+
+  async function renumberAll() {
+    if (!directory || todos.length === 0) return
+    const ok = await Dialog.ConfirmAsync({
+      title: "Renumber ids",
+      body: `Rewrite every id as 1..${todos.length}? Old references to ids will point at different tasks.`,
+      confirmLabel: "Renumber",
+    })
+    if (!ok) return
+    const cur = await Workspace.ReadFileAsync(todoPath())
+    const res = (await Workspace.WriteFileAsync(
+      todoPath(),
+      renumberChecklist(cur?.text ?? "", renumberOrder(todos)),
+    )) as { error?: string }
+    if (res?.error) {
+      Toast.Error("Todo: renumber failed", res.error)
+      return
+    }
+    Toast.Success("Todo ids renumbered")
+    await refresh(directory)
+  }
+
   async function addTask() {
     if (!directory) return
     const text = await Dialog.PromptAsync({ title: "New task", placeholder: "Task text" })
@@ -112,29 +175,38 @@ export default plugin.defineWindow((ctx) => {
             ui.text("Todo", { weight: "semibold" }),
             ui.badge({ text: `${open} open` }),
             ui.spacer(),
+            ui.button({ text: "Renumber", size: "small", variant: "ghost", onPress: view.Handler(() => void renumberAll()) }),
             ui.button({ text: "+ Task", size: "small", onPress: view.Handler(() => void addTask()) }),
           ]),
           ...(todos.length
             ? todos.map((todo, i) =>
-                ui.row({ gap: 8 }, [
-                  ui.checkbox({
-                    text: "",
-                    checked: todo.status === "completed",
-                    disabled: todo.status === "cancelled" || todo.status === "in_progress",
-                    onChange: view.Handler(() => void toggleAt(i)),
-                  }),
-                  ui.text(todo.content, { color: todo.status === "completed" ? "text-weak" : undefined }),
-                  ...(todo.priority
-                    ? [
-                        ui.badge({
-                          text: todo.priority,
-                          variant: todo.priority === "high" ? "danger" : todo.priority === "medium" ? "warning" : "neutral",
-                        }),
-                      ]
-                    : []),
-                  ...(todo.due
-                    ? [ui.badge({ text: `${isOverdue(todo) ? "overdue" : "due"} ${todo.due}`, variant: isOverdue(todo) ? "danger" : "neutral" })]
-                    : []),
+                ui.col({ gap: 2 }, [
+                  ui.row({ gap: 8 }, [
+                    ui.checkbox({
+                      text: "",
+                      checked: todo.status === "completed",
+                      disabled: todo.status === "cancelled" || todo.status === "in_progress",
+                      onChange: view.Handler(() => void toggleAt(i)),
+                    }),
+                    ui.text(todo.content, { color: todo.status === "completed" ? "text-weak" : undefined }),
+                    ...(todo.priority
+                      ? [
+                          ui.badge({
+                            text: todo.priority,
+                            variant: todo.priority === "high" ? "danger" : todo.priority === "medium" ? "warning" : "neutral",
+                          }),
+                        ]
+                      : []),
+                    ...(todo.due
+                      ? [ui.badge({ text: `${isOverdue(todo) ? "overdue" : "due"} ${todo.due}`, variant: isOverdue(todo) ? "danger" : "neutral" })]
+                      : []),
+                  ]),
+                  ui.row({ gap: 6 }, [
+                    ui.spacer(),
+                    ui.button({ text: "Edit", size: "small", variant: "ghost", onPress: view.Handler(() => void editContent(i)) }),
+                    ui.button({ text: "Prio", size: "small", variant: "ghost", onPress: view.Handler(() => void cyclePriority(i)) }),
+                    ui.button({ text: todo.due ? "Due" : "+Due", size: "small", variant: "ghost", onPress: view.Handler(() => void changeDue(i)) }),
+                  ]),
                 ]),
               )
             : [ui.text("No tasks yet", { color: "text-weak" })]),
@@ -180,6 +252,13 @@ export default plugin.defineWindow((ctx) => {
     group: "Todo",
     slash: { name: "note-add" },
     run: () => addNote(),
+  })
+  ctx.AddCommand({
+    id: "renumber",
+    title: "Todo: Renumber ids",
+    group: "Todo",
+    slash: { name: "todo-renumber" },
+    run: () => void renumberAll(),
   })
 
   Sessions.RoutedChanged.Connect((session: { directory: string } | undefined) => {
