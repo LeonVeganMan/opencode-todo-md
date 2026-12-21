@@ -1,6 +1,6 @@
 import plugin from "@opencode/plugin"
 import ui from "@opencode/ui"
-import { applyChecklist, isOverdue, patchTodos, readTodos, renumberChecklist, renumberOrder, today, type Todo } from "./checklist.ts"
+import { applyChecklist, importBullets, isOverdue, patchTodos, readTodos, renumberChecklist, renumberOrder, today, type Todo } from "./checklist.ts"
 import { appendNote, deleteNote, isNoteDue, parseNotes, type Note } from "./notes.ts"
 
 // Desktop counterpart of the TUI todo/notes dialogs (v1): a side panel over
@@ -13,6 +13,7 @@ export default plugin.defineWindow((ctx) => {
   const Layout = ctx.GetService("Layout")
   const Dialog = ctx.GetService("Dialog")
   const Toast = ctx.GetService("Toast")
+  const Process = ctx.GetService("Process")
   const changed = ctx.CreateSignal()
 
   let directory = ""
@@ -138,6 +139,117 @@ export default plugin.defineWindow((ctx) => {
     await refresh(directory)
   }
 
+  async function importBulletsNow() {
+    if (!directory) return
+    const cur = await Workspace.ReadFileAsync(todoPath())
+    const { text, converted } = importBullets(cur?.text ?? "")
+    if (converted === 0) {
+      Toast.Info("Todo: nothing to import", "No plain bullet lines found in TODO.md.")
+      return
+    }
+    const ok = await Dialog.ConfirmAsync({
+      title: "Import bullets",
+      body: `Convert ${converted} plain bullet${converted === 1 ? "" : "s"} in TODO.md into checklist items?`,
+      confirmLabel: "Import",
+    })
+    if (!ok) return
+    const res = (await Workspace.WriteFileAsync(todoPath(), text)) as { error?: string }
+    if (res?.error) {
+      Toast.Error("Todo: import failed", res.error)
+      return
+    }
+    Toast.Success(`Imported ${converted} item${converted === 1 ? "" : "s"}`)
+    await refresh(directory)
+  }
+
+  // Settings live in todo-md.json: global (~/.config/opencode/, outside the
+  // workspace, written via a supervised process) or per-project
+  // (<directory>/.opencode/, inside the workspace). Defaults mirror
+  // src/settings.ts DEFAULT_SETTINGS; unknown keys in the file are kept.
+  const SETTING_DEFAULTS: Record<string, unknown> = {
+    padding: 1, palette: "theme", borderStyle: "rounded",
+    showCreated: true, showDone: true, showTags: true, showHints: true,
+    descriptionWidth: 50, stripMax: 30, stripCollapse: 3,
+    stripCompleted: false, stripHeaderColor: true, pageRows: 0,
+    initialFilter: "all", initialSort: "status", deleteMode: "double",
+    renumberAfterDone: false, autoInit: false, saveTo: "global",
+  }
+  type FieldDef =
+    | { key: string; label: string; kind: "bool" }
+    | { key: string; label: string; kind: "choice"; values: Array<string> }
+  const SETTING_FIELDS: FieldDef[] = [
+    { key: "padding", label: "Padding", kind: "choice", values: ["0", "1", "2"] },
+    { key: "borderStyle", label: "Border", kind: "choice", values: ["rounded", "single", "none"] },
+    { key: "palette", label: "Palette", kind: "choice", values: ["theme", "fixed"] },
+    { key: "showCreated", label: "Column created", kind: "bool" },
+    { key: "showDone", label: "Column done", kind: "bool" },
+    { key: "showTags", label: "Column tag", kind: "bool" },
+    { key: "descriptionWidth", label: "Description width", kind: "choice", values: ["50", "60", "70", "80"] },
+    { key: "stripMax", label: "Strip width", kind: "choice", values: ["20", "30", "40", "50"] },
+    { key: "stripCollapse", label: "Strip collapse after", kind: "choice", values: ["3", "5", "8"] },
+    { key: "stripCompleted", label: "Strip shows completed", kind: "bool" },
+    { key: "stripHeaderColor", label: "Strip header colour", kind: "bool" },
+    { key: "pageRows", label: "List rows", kind: "choice", values: ["0", "4", "6", "8", "10", "12"] },
+    { key: "initialFilter", label: "Start filter", kind: "choice", values: ["all", "open", "closed", "overdue"] },
+    { key: "initialSort", label: "Start sort", kind: "choice", values: ["status", "due", "priority", "created", "done", "id"] },
+    { key: "deleteMode", label: "Delete", kind: "choice", values: ["double", "dialog"] },
+    { key: "renumberAfterDone", label: "Renumber after done", kind: "bool" },
+    { key: "autoInit", label: "Create TODO.md automatically", kind: "bool" },
+    { key: "showHints", label: "Show shortcut bar", kind: "bool" },
+    { key: "saveTo", label: "Save to", kind: "choice", values: ["global", "project"] },
+  ]
+
+  let settingsState: Record<string, unknown> | undefined
+  let settingsDir = ""
+
+  async function readJsonFile(path: string): Promise<Record<string, unknown>> {
+    try {
+      const res = (await Workspace.ReadFileAsync(path)) as { text?: string }
+      return res?.text ? (JSON.parse(res.text) as Record<string, unknown>) : {}
+    } catch {
+      return {}
+    }
+  }
+
+  async function loadSettingsNow() {
+    const dir = (Sessions.Routed() as { directory?: string } | null | undefined)?.directory ?? directory
+    if (!dir && !settingsState) return
+    if (dir) settingsDir = dir
+    const globalRaw = await Process.RunAsync({
+      program: "sh",
+      args: ["-c", "cat ~/.config/opencode/todo-md.json 2>/dev/null"],
+      timeout: 10,
+    })
+    let globalParsed: Record<string, unknown> = {}
+    try {
+      globalParsed = JSON.parse(globalRaw.stdout || "{}") as Record<string, unknown>
+    } catch {}
+    const projectRaw = settingsDir ? await readJsonFile(`${settingsDir}/.opencode/todo-md.json`) : {}
+    settingsState = { ...SETTING_DEFAULTS, ...globalParsed, ...projectRaw }
+    changed.Fire()
+  }
+
+  async function setSetting(key: string, value: unknown) {
+    if (!settingsState) return
+    settingsState = { ...settingsState, [key]: value }
+    const merged = settingsState
+    const targetProject = merged.saveTo === "project"
+    const json = `${JSON.stringify(merged, null, 2)}\n`
+    if (targetProject) {
+      const res = (await Workspace.WriteFileAsync(`${settingsDir}/.opencode/todo-md.json`, json)) as { error?: string }
+      if (res?.error) Toast.Error("Todo settings: save failed", res.error)
+    } else {
+      const quoted = `'${json.replaceAll("'", "'\\''")}'`
+      const res = await Process.RunAsync({
+        program: "sh",
+        args: ["-c", `mkdir -p ~/.config/opencode && printf %s ${quoted} > ~/.config/opencode/todo-md.json`],
+        timeout: 10,
+      })
+      if (!res.ok) Toast.Error("Todo settings: save failed", res.stderr || res.error || "process failed")
+    }
+    changed.Fire()
+  }
+
   async function addTask() {
     if (!directory) return
     const text = await Dialog.PromptAsync({ title: "New task", placeholder: "Task text" })
@@ -176,6 +288,7 @@ export default plugin.defineWindow((ctx) => {
             ui.badge({ text: `${open} open` }),
             ui.spacer(),
             ui.button({ text: "Renumber", size: "small", variant: "ghost", onPress: view.Handler(() => void renumberAll()) }),
+            ui.button({ text: "Import", size: "small", variant: "ghost", onPress: view.Handler(() => void importBulletsNow()) }),
             ui.button({ text: "+ Task", size: "small", onPress: view.Handler(() => void addTask()) }),
           ]),
           ...(todos.length
@@ -259,6 +372,52 @@ export default plugin.defineWindow((ctx) => {
     group: "Todo",
     slash: { name: "todo-renumber" },
     run: () => void renumberAll(),
+  })
+  ctx.AddCommand({
+    id: "import",
+    title: "Todo: Import bullets",
+    group: "Todo",
+    slash: { name: "todo-import" },
+    run: () => void importBulletsNow(),
+  })
+
+  const NUMERIC_KEYS = new Set(["padding", "descriptionWidth", "stripMax", "stripCollapse", "pageRows"])
+  ctx.AddSettingsPage({
+    id: "settings",
+    title: "Todo settings",
+    render: (view: any) => {
+      if (!settingsState) {
+        void loadSettingsNow()
+        return ui.text("Loading settings…", { color: "text-weak" })
+      }
+      const current = settingsState
+      return view.Memo("todo-settings", `${changed.Version()}`, () =>
+        ui.col({ gap: 10, pad: 12 }, [
+          ui.text("Todo settings", { weight: "semibold" }),
+          ...SETTING_FIELDS.map((field) => {
+            const value = current[field.key] ?? SETTING_DEFAULTS[field.key]
+            const control =
+              field.kind === "bool"
+                ? ui.switch({
+                    checked: value === true,
+                    onChange: view.Handler((event: any) => void setSetting(field.key, event.checked === true)),
+                  })
+                : ui.segmented({
+                    items: field.values.map((option) => ({
+                      id: option,
+                      label: field.key === "pageRows" && option === "0" ? "auto" : option,
+                    })),
+                    value: String(value),
+                    showLabels: true,
+                    onChange: view.Handler((event: any) =>
+                      void setSetting(field.key, NUMERIC_KEYS.has(field.key) ? Number(event.value) : event.value),
+                    ),
+                  })
+            return ui.settingsRow({ id: field.key, title: field.label }, control)
+          }),
+        ]),
+      )
+    },
   })
 
   Sessions.RoutedChanged.Connect((session: { directory: string } | undefined) => {
