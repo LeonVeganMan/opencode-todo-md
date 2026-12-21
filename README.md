@@ -156,7 +156,8 @@ their checkbox, each row shows its text clipped to two lines (the first four @ta
 on the same line, priority and due badges on the line below, double-clicking the text opens the full text in a multiline
 editor, a filter bar (All / Open / Done / Overdue) narrows the list by status and inline chips for the four most frequent
 @tags (More opens the full list; clicking a colored @tag also filters) narrow it by tag, `+ Task` and
-`+ Note` prompt for text, notes carry the same `...` menu (edit text, set remind, delete), and **Renumber** rewrites every id as 1..N after a confirmation,
+`+ Note` prompt for text, notes carry the same `...` menu (edit text, set remind, snooze +1h/+1d, delete), and a Sort button
+orders the tasks by status (the TUI renumber order), priority, due date, creation, done date or id. **Renumber** rewrites every id as 1..N after a confirmation,
 in the same order as the TUI. The panel scrolls vertically when the list overflows, and Import plus a settings page
 mirroring every TUI field are included; both clients read and write the same files.
 

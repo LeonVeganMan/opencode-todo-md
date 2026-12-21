@@ -1,7 +1,7 @@
 import plugin from "@opencode/plugin"
 import ui from "@opencode/ui"
 import { applyChecklist, importBullets, isOverdue, patchTodos, readTodos, removeChecklistItem, renumberChecklist, renumberOrder, today, type Todo } from "./checklist.ts"
-import { appendNote, deleteNote, isNoteDue, parseNotes, parseRemind, tagsOf, updateNote, type Note } from "./notes.ts"
+import { appendNote, deleteNote, isNoteDue, parseNotes, parseRemind, snoozeNote, tagsOf, updateNote, type Note } from "./notes.ts"
 
 // Desktop counterpart of the TUI todo/notes dialogs: a side panel over the
 // same TODO.md / opencode-notes.md files, with toggle, a per-row actions
@@ -412,6 +412,13 @@ export default plugin.defineWindow((ctx) => {
     Toast.Success(parsed.remind ? "Remind set" : "Remind cleared")
   }
 
+  async function snoozeNoteMinutes(id: number, minutes: number) {
+    const snoozed = snoozeNote(notesText, id, minutes)
+    if (!snoozed.note) return
+    await saveNotesText(snoozed.text)
+    Toast.Success(minutes === 60 ? "Snoozed +1h" : "Snoozed +1d")
+  }
+
   async function noteActions(id: number) {
     const note = notes.find((entry) => entry.id === id)
     if (!note) return
@@ -421,11 +428,15 @@ export default plugin.defineWindow((ctx) => {
       options: [
         { value: "edit", label: "Edit text" },
         { value: "remind", label: note.remind ? `Remind: ${note.remind}` : "Set remind", description: "15m, 2h, 1d or 2026-12-25T09:00; empty clears" },
+        { value: "snooze1h", label: "Snooze +1h" },
+        { value: "snooze1d", label: "Snooze +1d" },
         { value: "delete", label: "Delete note", description: "Removes this line from opencode-notes.md" },
       ],
     })
     if (choice === "edit") editNote(id)
     else if (choice === "remind") await setRemind(id)
+    else if (choice === "snooze1h") await snoozeNoteMinutes(id, 60)
+    else if (choice === "snooze1d") await snoozeNoteMinutes(id, 1440)
     else if (choice === "delete") {
       const ok = await Dialog.ConfirmAsync({
         title: "Delete note",
@@ -440,6 +451,20 @@ export default plugin.defineWindow((ctx) => {
 
   let filter: "all" | "open" | "done" | "overdue" = "all"
   let tagFilter: string | undefined
+  type SortMode = "status" | "priority" | "due" | "created" | "done" | "id"
+  const SORT_LABELS: Record<SortMode, string> = { status: "Status", priority: "Priority", due: "Due", created: "Created", done: "Done", id: "Id" }
+  let sortMode: SortMode = "status"
+
+  async function openSortSelect() {
+    const choice = await Dialog.SelectAsync({
+      title: "Sort tasks",
+      options: (Object.keys(SORT_LABELS) as SortMode[]).map((key) => ({ value: key, label: SORT_LABELS[key] })),
+      value: sortMode,
+    })
+    if (choice === null || choice === undefined) return
+    sortMode = choice as SortMode
+    changed.Fire()
+  }
 
   ctx.AddDialog({
     id: "edit-text",
@@ -480,6 +505,26 @@ export default plugin.defineWindow((ctx) => {
                   : isOverdue(todo),
           )
           .filter(({ todo }) => !tagFilter || tagsOf(todo.content).includes(tagFilter))
+        const FAR_DATE = "9999-99-99"
+        const isClosed = (todo: Todo) => todo.status === "completed" || todo.status === "cancelled"
+        if (sortMode === "status") {
+          const order = new Map(renumberOrder(todos).map((itemIndex, position) => [itemIndex, position]))
+          visible.sort((a, b) => (order.get(a.index) ?? 0) - (order.get(b.index) ?? 0))
+        } else {
+          const rank = (todo: Todo) => (todo.priority ? { high: 0, medium: 1, low: 2 }[todo.priority] : 3)
+          visible.sort((a, b) => {
+            const state = Number(isClosed(a.todo)) - Number(isClosed(b.todo))
+            if (state !== 0) return state
+            let cmp = 0
+            if (sortMode === "id") cmp = (a.todo.id ?? 1e9) - (b.todo.id ?? 1e9)
+            else if (sortMode === "due") cmp = (a.todo.due ?? FAR_DATE).localeCompare(b.todo.due ?? FAR_DATE)
+            else if (sortMode === "priority")
+              cmp = rank(a.todo) - rank(b.todo) || (a.todo.due ?? FAR_DATE).localeCompare(b.todo.due ?? FAR_DATE)
+            else if (sortMode === "created") cmp = (a.todo.created ?? FAR_DATE).localeCompare(b.todo.created ?? FAR_DATE)
+            else cmp = (a.todo.done ?? FAR_DATE).localeCompare(b.todo.done ?? FAR_DATE)
+            return cmp || a.index - b.index
+          })
+        }
         const visibleNotes = tagFilter ? notes.filter((note) => tagsOf(note.content).includes(tagFilter)) : notes
         const allTags = [...new Set([...todos.flatMap((todo) => tagsOf(todo.content)), ...notes.flatMap((note) => tagsOf(note.content))])].sort()
         const tagCounts = new Map<string, number>()
@@ -497,9 +542,9 @@ export default plugin.defineWindow((ctx) => {
             ui.button({ text: "Import", size: "small", variant: "ghost", onPress: view.Handler(() => void importBulletsNow()) }),
             ui.button({ text: "+ Task", size: "small", onPress: view.Handler(() => void addTask()) }),
           ]),
-          ...(allTags.length
-            ? [
-                ui.row({ gap: 6 }, [
+          ui.row({ gap: 6 }, [
+            ...(allTags.length
+              ? [
                   ui.button({
                     text: "All",
                     size: "small",
@@ -523,9 +568,16 @@ export default plugin.defineWindow((ctx) => {
                   ...(allTags.length > 4
                     ? [ui.button({ text: "More", size: "small", variant: "ghost", onPress: view.Handler(() => void openTagSelect(allTags)) })]
                     : []),
-                ]),
-              ]
-            : []),
+                ]
+              : []),
+            ui.spacer(),
+            ui.button({
+              text: `Sort: ${SORT_LABELS[sortMode]}`,
+              size: "small",
+              variant: "ghost",
+              onPress: view.Handler(() => void openSortSelect()),
+            }),
+          ]),
           ui.segmented({
             items: [
               { id: "all", label: "All" },

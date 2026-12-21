@@ -63,7 +63,7 @@ npm: https://www.npmjs.com/package/opencode-todo-md
   with toggle, add-task and add/remove-note. The TUI dialogs stay the full editor.
 - The panel rows gained a `...` actions menu on the text line (edit, priority cycle, due dates), text clipped to two
   lines with double-click opening a multiline editor, a confirmed Renumber in the TUI order, and an
-  All/Open/Done/Overdue filter bar.
+  All/Open/Done/Overdue filter bar, inline @tag chips, task sorting, and note snooze/remind actions.
 
 ## What's new in 0.1.21
 
