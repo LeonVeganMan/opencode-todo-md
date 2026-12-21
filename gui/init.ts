@@ -19,6 +19,7 @@ export default plugin.defineWindow((ctx) => {
   let editTarget: { kind: "todo"; index: number } | { kind: "note"; id: number } | undefined
   let editSeq = 0
   let lastTextPress: { key: string; at: number } | undefined
+  let lastTagLinkAt = 0
 
   let directory = ""
   let todos: Todo[] = []
@@ -120,6 +121,8 @@ export default plugin.defineWindow((ctx) => {
     const now = Date.now()
     if (lastTextPress?.key === key && now - lastTextPress.at < 500) {
       lastTextPress = undefined
+      // A click on a linked @tag segment sets the filter instead of opening the editor on the second press.
+      if (now - lastTagLinkAt < 600) return
       open()
       return
     }
@@ -128,7 +131,7 @@ export default plugin.defineWindow((ctx) => {
 
   const TAG_COLORS = ["#F87171", "#FBBF24", "#4ADE80", "#60A5FA", "#C084FC", "#2DD4BF"]
 
-  function coloredTagSegments(content: string): Array<string | { text: string; color: string; bold: boolean }> {
+  function coloredTagSegments(content: string): Array<string | { text: string; color: string; bold: boolean; href: string }> {
     let seen = 0
     return content
       .split(/(@[\w-]+)/g)
@@ -140,8 +143,16 @@ export default plugin.defineWindow((ctx) => {
         if (!colored) return part
         let hash = 0
         for (const ch of part) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
-        return { text: part, color: TAG_COLORS[hash % TAG_COLORS.length], bold: true }
+        return { text: part, color: TAG_COLORS[hash % TAG_COLORS.length], bold: true, href: part }
       })
+  }
+
+  function applyTagFilter(href: unknown) {
+    if (typeof href !== "string" || !href.startsWith("@")) return
+    tagFilter = href
+    lastTagLinkAt = Date.now()
+    lastTextPress = undefined
+    changed.Fire()
   }
 
   function editContent(index: number) {
@@ -524,6 +535,7 @@ export default plugin.defineWindow((ctx) => {
                         wrap: true,
                         maxLines: 2,
                         onPress: view.Handler(() => textPress(`todo:${i}`, () => editContent(i))),
+                        onLink: view.Handler((event: any) => applyTagFilter(event.href)),
                       }),
                       ...(todo.priority || todo.due
                         ? [
@@ -566,6 +578,7 @@ export default plugin.defineWindow((ctx) => {
                       wrap: true,
                       maxLines: 2,
                       onPress: view.Handler(() => textPress(`note:${note.id}`, () => editNote(note.id))),
+                      onLink: view.Handler((event: any) => applyTagFilter(event.href)),
                     }),
                     ...(note.remind
                       ? [ui.row({ gap: 6 }, [ui.badge({ text: `${isNoteDue(note) ? "due" : "remind"} ${note.remind}`, variant: isNoteDue(note) ? "danger" : "neutral" })])]
