@@ -1,12 +1,12 @@
 import plugin from "@opencode/plugin"
 import ui from "@opencode/ui"
-import { applyChecklist, importBullets, isOverdue, patchTodos, readTodos, renumberChecklist, renumberOrder, today, type Todo } from "./checklist.ts"
-import { appendNote, deleteNote, isNoteDue, parseNotes, type Note } from "./notes.ts"
+import { applyChecklist, importBullets, isOverdue, patchTodos, readTodos, removeChecklistItem, renumberChecklist, renumberOrder, today, type Todo } from "./checklist.ts"
+import { appendNote, deleteNote, isNoteDue, parseNotes, updateNote, type Note } from "./notes.ts"
 
-// Desktop counterpart of the TUI todo/notes dialogs (v1): a side panel over
-// the same TODO.md / opencode-notes.md files, with toggle, add and note
-// operations. Editing priority/due, renumber, import and settings stay in
-// the TUI for now; the files are shared, so either client sees the changes.
+// Desktop counterpart of the TUI todo/notes dialogs: a side panel over the
+// same TODO.md / opencode-notes.md files, with toggle, a per-row actions
+// menu (edit, priority, due, delete), filters, renumber, import, notes
+// add/edit/remove, and a settings page. Both clients share the files.
 export default plugin.defineWindow((ctx) => {
   const Sessions = ctx.GetService("Sessions")
   const Workspace = ctx.GetService("Workspace")
@@ -118,6 +118,27 @@ export default plugin.defineWindow((ctx) => {
     await editFields(index, { due: value || undefined })
   }
 
+  async function deleteTodo(index: number) {
+    const todo = todos[index]
+    if (!todo) return
+    const ok = await Dialog.ConfirmAsync({
+      title: "Delete task",
+      body: `Remove this line from TODO.md?\n\n${todo.content}`,
+      confirmLabel: "Delete",
+    })
+    if (!ok) return
+    const cur = await Workspace.ReadFileAsync(todoPath())
+    const res = (await Workspace.WriteFileAsync(todoPath(), removeChecklistItem(cur?.text ?? "", index))) as {
+      error?: string
+    }
+    if (res?.error) {
+      Toast.Error("Todo: delete failed", res.error)
+      return
+    }
+    Toast.Success("Task deleted")
+    await refresh(directory)
+  }
+
   async function rowActions(index: number) {
     const todo = todos[index]
     if (!todo) return
@@ -128,11 +149,13 @@ export default plugin.defineWindow((ctx) => {
         { value: "edit", label: "Edit text" },
         { value: "priority", label: `Priority: ${todo.priority ?? "none"}`, description: "Cycle none → low → medium → high" },
         { value: "due", label: `Due: ${todo.due ?? "none"}`, description: "Set or clear the due date" },
+        { value: "delete", label: "Delete task", description: "Removes this line from TODO.md" },
       ],
     })
     if (choice === "edit") await editContent(index)
     else if (choice === "priority") await cyclePriority(index)
     else if (choice === "due") await changeDue(index)
+    else if (choice === "delete") await deleteTodo(index)
   }
 
   async function renumberAll() {
@@ -289,6 +312,15 @@ export default plugin.defineWindow((ctx) => {
     await saveNotesText(removed.text)
   }
 
+  async function editNote(id: number) {
+    const note = notes.find((entry) => entry.id === id)
+    if (!note) return
+    const text = await Dialog.PromptAsync({ title: "Edit note", initial: note.content })
+    if (!text?.trim() || text.trim() === note.content) return
+    const updated = updateNote(notesText, id, { content: text.trim() })
+    if (updated.note) await saveNotesText(updated.text)
+  }
+
   let filter: "all" | "open" | "done" | "overdue" = "all"
 
   ctx.AddPanel({
@@ -312,7 +344,7 @@ export default plugin.defineWindow((ctx) => {
                   ? todo.status === "completed" || todo.status === "cancelled"
                   : isOverdue(todo),
           )
-        return ui.col({ gap: 10, pad: 12 }, [
+        return ui.col({ gap: 10, pad: 12, h: "full", scrollY: true }, [
           ui.row({ gap: 8 }, [
             ui.text("Todo", { weight: "semibold" }),
             ui.badge({ text: `${open} open` }),
@@ -348,7 +380,7 @@ export default plugin.defineWindow((ctx) => {
                       onChange: view.Handler(() => void toggleAt(i)),
                     }),
                     ui.col({ gap: 2, w: "full" }, [
-                      ui.text(todo.content, { color: todo.status === "completed" ? "text-weak" : undefined, wrap: true }),
+                      ui.text(`${todo.id ? `#${todo.id} ` : ""}${todo.content}`, { color: todo.status === "completed" ? "text-weak" : undefined, wrap: true }),
                       ui.row({ gap: 6 }, [
                         ...(todo.priority
                           ? [
@@ -381,11 +413,12 @@ export default plugin.defineWindow((ctx) => {
           ...(notes.length
             ? notes.map((note) =>
                 ui.row({ gap: 8 }, [
-                  ui.text(`#${note.id} ${note.content}`, { color: isNoteDue(note) ? undefined : "text-weak" }),
+                  ui.text(`#${note.id} ${note.content}`, { color: isNoteDue(note) ? undefined : "text-weak", wrap: true }),
                   ...(note.remind
                     ? [ui.badge({ text: `${isNoteDue(note) ? "due" : "remind"} ${note.remind}`, variant: isNoteDue(note) ? "danger" : "neutral" })]
                     : []),
                   ui.spacer(),
+                  ui.button({ text: "Edit", size: "small", variant: "ghost", onPress: view.Handler(() => void editNote(note.id)) }),
                   ui.button({ text: "×", size: "small", variant: "ghost", onPress: view.Handler(() => void removeNote(note.id)) }),
                 ]),
               )
