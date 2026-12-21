@@ -1,7 +1,7 @@
 import plugin from "@opencode/plugin"
 import ui from "@opencode/ui"
 import { applyChecklist, importBullets, isOverdue, patchTodos, readTodos, removeChecklistItem, renumberChecklist, renumberOrder, today, type Todo } from "./checklist.ts"
-import { appendNote, deleteNote, isNoteDue, parseNotes, parseRemind, updateNote, type Note } from "./notes.ts"
+import { appendNote, deleteNote, isNoteDue, parseNotes, parseRemind, tagsOf, updateNote, type Note } from "./notes.ts"
 
 // Desktop counterpart of the TUI todo/notes dialogs: a side panel over the
 // same TODO.md / opencode-notes.md files, with toggle, a per-row actions
@@ -353,6 +353,16 @@ export default plugin.defineWindow((ctx) => {
     if (notes.some((entry) => entry.id === id)) openTextEditor({ kind: "note", id })
   }
 
+  async function openTagSelect(tags: Array<string>) {
+    const choice = await Dialog.SelectAsync({
+      title: "Filter by tag",
+      options: [{ value: "", label: "All tags" }, ...tags.map((tag) => ({ value: tag, label: tag }))],
+    })
+    if (choice === null || choice === undefined) return
+    tagFilter = choice || undefined
+    changed.Fire()
+  }
+
   async function setRemind(id: number) {
     const note = notes.find((entry) => entry.id === id)
     if (!note) return
@@ -400,6 +410,7 @@ export default plugin.defineWindow((ctx) => {
   }
 
   let filter: "all" | "open" | "done" | "overdue" = "all"
+  let tagFilter: string | undefined
 
   ctx.AddDialog({
     id: "edit-text",
@@ -439,6 +450,9 @@ export default plugin.defineWindow((ctx) => {
                   ? todo.status === "completed" || todo.status === "cancelled"
                   : isOverdue(todo),
           )
+          .filter(({ todo }) => !tagFilter || tagsOf(todo.content).includes(tagFilter))
+        const visibleNotes = tagFilter ? notes.filter((note) => tagsOf(note.content).includes(tagFilter)) : notes
+        const allTags = [...new Set([...todos.flatMap((todo) => tagsOf(todo.content)), ...notes.flatMap((note) => tagsOf(note.content))])].sort()
         return ui.col({ gap: 10, pad: 12, h: "full", scrollY: true }, [
           ui.row({ gap: 8 }, [
             ui.text("Todo", { weight: "semibold" }),
@@ -448,6 +462,18 @@ export default plugin.defineWindow((ctx) => {
             ui.button({ text: "Import", size: "small", variant: "ghost", onPress: view.Handler(() => void importBulletsNow()) }),
             ui.button({ text: "+ Task", size: "small", onPress: view.Handler(() => void addTask()) }),
           ]),
+          ...(allTags.length
+            ? [
+                ui.row({ gap: 8 }, [
+                  ui.button({
+                    text: tagFilter ? `Tag: ${tagFilter}` : "Tag: all",
+                    size: "small",
+                    variant: "ghost",
+                    onPress: view.Handler(() => void openTagSelect(allTags)),
+                  }),
+                ]),
+              ]
+            : []),
           ui.segmented({
             items: [
               { id: "all", label: "All" },
@@ -465,7 +491,7 @@ export default plugin.defineWindow((ctx) => {
           ...(todos.length === 0
             ? [ui.text("No tasks yet", { color: "text-weak" })]
             : visible.length === 0
-              ? [ui.text(`No ${filter} tasks`, { color: "text-weak" })]
+              ? [ui.text(tagFilter ? `No tasks with ${tagFilter}` : `No ${filter} tasks`, { color: "text-weak" })]
               : visible.map(({ todo, index: i }) =>
                   ui.row({ gap: 8 }, [
                     ui.checkbox({
@@ -513,8 +539,8 @@ export default plugin.defineWindow((ctx) => {
             ui.spacer(),
             ui.button({ text: "+ Note", size: "small", onPress: view.Handler(() => void addNote()) }),
           ]),
-          ...(notes.length
-            ? notes.map((note) =>
+          ...(visibleNotes.length
+            ? visibleNotes.map((note) =>
                 ui.row({ gap: 6 }, [
                   ui.col({ gap: 2, grow: 1, shrink: true, minW: 0 }, [
                     ui.text(`#${note.id} ${note.content}`, {
@@ -530,7 +556,7 @@ export default plugin.defineWindow((ctx) => {
                   ui.button({ text: "...", size: "small", variant: "ghost", onPress: view.Handler(() => void noteActions(note.id)) }),
                 ]),
               )
-            : [ui.text("No notes", { color: "text-weak" })]),
+            : [ui.text(notes.length ? `No notes with ${tagFilter ?? ""}` : "No notes", { color: "text-weak" })]),
         ])
       }),
   })
