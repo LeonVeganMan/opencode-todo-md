@@ -152,7 +152,7 @@ high, yellow for medium, muted for low); an overdue task is red regardless of pr
 
 The package also ships a Desktop GUI part (`./gui-experimental`): a **Todo** side panel over the same `TODO.md` and
 `opencode-notes.md`, opened from the palette with `Todo: Toggle panel` (or `/todo`). Tasks toggle done/open from
-their checkbox, each row shows its text clipped to two lines with a `...` menu (edit text, cycle priority, set/clear due date, delete task)
+their checkbox, each row shows its text clipped to two lines (the first four @tags in the text are colored, the same color for the same tag everywhere) with a `...` menu (edit text, cycle priority, set/clear due date, delete task)
 on the same line, priority and due badges on the line below, double-clicking the text opens the full text in a multiline
 editor, a filter bar (All / Open / Done / Overdue) narrows the list by status and a Tag button filters todos and notes by @tag, `+ Task` and
 `+ Note` prompt for text, notes carry the same `...` menu (edit text, set remind, delete), and **Renumber** rewrites every id as 1..N after a confirmation,

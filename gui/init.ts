@@ -126,6 +126,24 @@ export default plugin.defineWindow((ctx) => {
     lastTextPress = { key, at: now }
   }
 
+  const TAG_COLORS = ["#F87171", "#FBBF24", "#4ADE80", "#60A5FA", "#C084FC", "#2DD4BF"]
+
+  function coloredTagSegments(content: string): Array<string | { text: string; color: string; bold: boolean }> {
+    let seen = 0
+    return content
+      .split(/(@[\w-]+)/g)
+      .filter(Boolean)
+      .map((part) => {
+        if (!part.startsWith("@")) return part
+        const colored = seen < 4
+        seen++
+        if (!colored) return part
+        let hash = 0
+        for (const ch of part) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
+        return { text: part, color: TAG_COLORS[hash % TAG_COLORS.length], bold: true }
+      })
+  }
+
   function editContent(index: number) {
     if (todos[index]) openTextEditor({ kind: "todo", index })
   }
@@ -501,7 +519,7 @@ export default plugin.defineWindow((ctx) => {
                       onChange: view.Handler(() => void toggleAt(i)),
                     }),
                     ui.col({ gap: 2, grow: 1, shrink: true, minW: 0 }, [
-                      ui.text(`${todo.id ? `#${todo.id} ` : ""}${todo.content}`, {
+                      ui.rich([todo.id ? `#${todo.id} ` : "", ...coloredTagSegments(todo.content)], {
                         color: todo.status === "completed" ? "text-weak" : undefined,
                         wrap: true,
                         maxLines: 2,
@@ -543,7 +561,7 @@ export default plugin.defineWindow((ctx) => {
             ? visibleNotes.map((note) =>
                 ui.row({ gap: 6 }, [
                   ui.col({ gap: 2, grow: 1, shrink: true, minW: 0 }, [
-                    ui.text(`#${note.id} ${note.content}`, {
+                    ui.rich([`#${note.id} `, ...coloredTagSegments(note.content)], {
                       color: isNoteDue(note) ? undefined : "text-weak",
                       wrap: true,
                       maxLines: 2,
