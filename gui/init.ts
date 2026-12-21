@@ -1,7 +1,7 @@
 import plugin from "@opencode/plugin"
 import ui from "@opencode/ui"
 import { applyChecklist, importBullets, isOverdue, patchTodos, readTodos, removeChecklistItem, renumberChecklist, renumberOrder, today, type Todo } from "./checklist.ts"
-import { appendNote, deleteNote, isNoteDue, parseNotes, updateNote, type Note } from "./notes.ts"
+import { appendNote, deleteNote, isNoteDue, parseNotes, parseRemind, updateNote, type Note } from "./notes.ts"
 
 // Desktop counterpart of the TUI todo/notes dialogs: a side panel over the
 // same TODO.md / opencode-notes.md files, with toggle, a per-row actions
@@ -353,6 +353,26 @@ export default plugin.defineWindow((ctx) => {
     if (notes.some((entry) => entry.id === id)) openTextEditor({ kind: "note", id })
   }
 
+  async function setRemind(id: number) {
+    const note = notes.find((entry) => entry.id === id)
+    if (!note) return
+    const text = await Dialog.PromptAsync({
+      title: "Remind",
+      placeholder: "15m, 2h, 1d or 2026-12-25T09:00 (empty clears)",
+      initial: note.remind ?? "",
+    })
+    if (text === null || text === undefined) return
+    const parsed = parseRemind(text)
+    if (!parsed.ok) {
+      Toast.Error("Note: invalid remind", "Use 15m, 2h, 1d or YYYY-MM-DDTHH:MM.")
+      return
+    }
+    const updated = updateNote(notesText, id, { remind: parsed.remind ?? null })
+    if (!updated.note) return
+    await saveNotesText(updated.text)
+    Toast.Success(parsed.remind ? "Remind set" : "Remind cleared")
+  }
+
   async function noteActions(id: number) {
     const note = notes.find((entry) => entry.id === id)
     if (!note) return
@@ -361,10 +381,12 @@ export default plugin.defineWindow((ctx) => {
       body: note.content,
       options: [
         { value: "edit", label: "Edit text" },
+        { value: "remind", label: note.remind ? `Remind: ${note.remind}` : "Set remind", description: "15m, 2h, 1d or 2026-12-25T09:00; empty clears" },
         { value: "delete", label: "Delete note", description: "Removes this line from opencode-notes.md" },
       ],
     })
-    if (choice === "edit") await editNote(id)
+    if (choice === "edit") editNote(id)
+    else if (choice === "remind") await setRemind(id)
     else if (choice === "delete") {
       const ok = await Dialog.ConfirmAsync({
         title: "Delete note",
@@ -386,7 +408,7 @@ export default plugin.defineWindow((ctx) => {
     render: (view: any) =>
       view.Memo("edit-text", `${editSeq}`, () =>
         ui.col({ gap: 10, pad: 12, h: "full" }, [
-          ui.field({ editor: textEditor, multiline: true, placeholder: "Text" }),
+          ui.field({ editor: textEditor, multiline: true, w: "full", placeholder: "Text" }),
           ui.row({ gap: 8 }, [
             ui.spacer(),
             ui.button({ text: "Cancel", variant: "ghost", onPress: view.Handler(() => Dialog.Close()) }),
@@ -452,19 +474,13 @@ export default plugin.defineWindow((ctx) => {
                       disabled: todo.status === "cancelled" || todo.status === "in_progress",
                       onChange: view.Handler(() => void toggleAt(i)),
                     }),
-                    ui.col({ gap: 2, w: "full" }, [
-                      ui.row({ gap: 6 }, [
-                        ui.text(`${todo.id ? `#${todo.id} ` : ""}${todo.content}`, {
-                          color: todo.status === "completed" ? "text-weak" : undefined,
-                          wrap: true,
-                          maxLines: 2,
-                          grow: 1,
-                          shrink: true,
-                          minW: 0,
-                          onPress: view.Handler(() => textPress(`todo:${i}`, () => editContent(i))),
-                        }),
-                        ui.button({ text: "...", size: "small", variant: "ghost", onPress: view.Handler(() => void rowActions(i)) }),
-                      ]),
+                    ui.col({ gap: 2, grow: 1, shrink: true, minW: 0 }, [
+                      ui.text(`${todo.id ? `#${todo.id} ` : ""}${todo.content}`, {
+                        color: todo.status === "completed" ? "text-weak" : undefined,
+                        wrap: true,
+                        maxLines: 2,
+                        onPress: view.Handler(() => textPress(`todo:${i}`, () => editContent(i))),
+                      }),
                       ...(todo.priority || todo.due
                         ? [
                             ui.row({ gap: 6 }, [
@@ -488,6 +504,7 @@ export default plugin.defineWindow((ctx) => {
                           ]
                         : []),
                     ]),
+                    ui.button({ text: "...", size: "small", variant: "ghost", onPress: view.Handler(() => void rowActions(i)) }),
                   ]),
                 )),
           ui.divider(),
@@ -498,22 +515,19 @@ export default plugin.defineWindow((ctx) => {
           ]),
           ...(notes.length
             ? notes.map((note) =>
-                ui.col({ gap: 2, w: "full" }, [
-                  ui.row({ gap: 6 }, [
+                ui.row({ gap: 6 }, [
+                  ui.col({ gap: 2, grow: 1, shrink: true, minW: 0 }, [
                     ui.text(`#${note.id} ${note.content}`, {
                       color: isNoteDue(note) ? undefined : "text-weak",
                       wrap: true,
                       maxLines: 2,
-                      grow: 1,
-                      shrink: true,
-                      minW: 0,
                       onPress: view.Handler(() => textPress(`note:${note.id}`, () => editNote(note.id))),
                     }),
-                    ui.button({ text: "...", size: "small", variant: "ghost", onPress: view.Handler(() => void noteActions(note.id)) }),
+                    ...(note.remind
+                      ? [ui.row({ gap: 6 }, [ui.badge({ text: `${isNoteDue(note) ? "due" : "remind"} ${note.remind}`, variant: isNoteDue(note) ? "danger" : "neutral" })])]
+                      : []),
                   ]),
-                  ...(note.remind
-                    ? [ui.row({ gap: 6 }, [ui.badge({ text: `${isNoteDue(note) ? "due" : "remind"} ${note.remind}`, variant: isNoteDue(note) ? "danger" : "neutral" })])]
-                    : []),
+                  ui.button({ text: "...", size: "small", variant: "ghost", onPress: view.Handler(() => void noteActions(note.id)) }),
                 ]),
               )
             : [ui.text("No notes", { color: "text-weak" })]),
