@@ -353,7 +353,7 @@ export default plugin.defineWindow((ctx) => {
                         ...(todo.priority
                           ? [
                               ui.badge({
-                                text: todo.priority,
+                                text: `● ${todo.priority.toUpperCase()}`,
                                 variant: todo.priority === "high" ? "danger" : todo.priority === "medium" ? "warning" : "neutral",
                               }),
                             ]
