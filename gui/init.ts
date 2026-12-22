@@ -16,6 +16,12 @@ export default plugin.defineWindow((ctx) => {
   const Process = ctx.GetService("Process")
   const changed = ctx.CreateSignal()
   const textEditor = ctx.CreateEditor("")
+  // Quick-add dialog fields: separate editors so an abandoned edit keeps its text.
+  const addEditor = ctx.CreateEditor("")
+  const dueEditor = ctx.CreateEditor("")
+  const tagsEditor = ctx.CreateEditor("")
+  let addSeq = 0
+  let addPriority = ""
   let editTarget: { kind: "todo"; index: number } | { kind: "note"; id: number } | undefined
   let editSeq = 0
   let lastTextPress: { key: string; at: number } | undefined
@@ -356,12 +362,63 @@ export default plugin.defineWindow((ctx) => {
     changed.Fire()
   }
 
-  async function addTask() {
+  function recentTags(): Array<string> {
+    const seen: Array<string> = []
+    for (const item of [...todos].reverse()) {
+      for (const tag of tagsOf(item.content)) if (!seen.includes(tag)) seen.push(tag)
+      if (seen.length >= 5) return seen.slice(0, 5)
+    }
+    for (const item of [...notes].reverse()) {
+      for (const tag of tagsOf(item.content)) if (!seen.includes(tag)) seen.push(tag)
+      if (seen.length >= 5) return seen.slice(0, 5)
+    }
+    return seen.slice(0, 5)
+  }
+
+  function addTask() {
     if (!directory) return
-    const text = await Dialog.PromptAsync({ title: "New task", placeholder: "Task text" })
-    if (!text?.trim()) return
+    addEditor.SetText("")
+    dueEditor.SetText("")
+    tagsEditor.SetText("")
+    addPriority = ""
+    addSeq++
+    Dialog.Open("add-task")
+    addEditor.Focus()
+  }
+
+  async function saveAddTask() {
+    if (!directory) return
+    const text = addEditor.Text().replace(/\s*\n\s*/g, " ").trim()
+    if (!text) {
+      Toast.Error("Todo: task text is empty", "Write the task first.")
+      return
+    }
+    const due = dueEditor.Text().trim()
+    if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) {
+      Toast.Error("Todo: invalid due date", "Use YYYY-MM-DD, or leave the field empty.")
+      return
+    }
+    const extra = tagsEditor
+      .Text()
+      .split(/[\s,]+/)
+      .map((tag) => tag.replace(/^@/, "").trim())
+      .filter((tag) => /^[\w-]+$/.test(tag))
+      .filter((tag, i, all) => all.indexOf(tag) === i)
+      .filter((tag) => !tagsOf(text).includes(`@${tag}`))
+    const content = extra.length ? `${text} ${extra.map((tag) => `@${tag}`).join(" ")}` : text
+    Dialog.Close()
     const id = Math.max(0, ...todos.map((todo) => todo.id ?? 0)) + 1
-    await saveTodos([...todos, { id, content: text.trim(), status: "pending", created: today() }])
+    await saveTodos([
+      ...todos,
+      {
+        id,
+        content,
+        status: "pending",
+        created: today(),
+        ...(addPriority ? { priority: addPriority as Todo["priority"] } : {}),
+        ...(due ? { due } : {}),
+      },
+    ])
   }
 
   async function addNote() {
@@ -481,6 +538,46 @@ export default plugin.defineWindow((ctx) => {
           ]),
         ]),
       ),
+  })
+
+  ctx.AddDialog({
+    id: "add-task",
+    title: "New task",
+    size: "normal",
+    render: (view: any) =>
+      view.Memo("add-task", `${addSeq}:${addPriority}`, () => {
+        const recent = recentTags()
+        return ui.col({ gap: 10, pad: 12, h: "full" }, [
+          ui.field({ editor: addEditor, multiline: true, w: "full", placeholder: "Task text" }),
+          ui.text("Priority", { color: "text-weak" }),
+          ui.segmented({
+            items: [
+              { id: "", label: "None" },
+              { id: "low", label: "Low" },
+              { id: "medium", label: "Medium" },
+              { id: "high", label: "High" },
+            ],
+            value: addPriority,
+            showLabels: true,
+            onChange: view.Handler((event: any) => {
+              addPriority = event.value
+            }),
+          }),
+          ui.text("Due date (optional)", { color: "text-weak" }),
+          ui.field({ editor: dueEditor, w: "full", placeholder: "YYYY-MM-DD" }),
+          ui.text("Tags (optional)", { color: "text-weak" }),
+          ui.field({
+            editor: tagsEditor,
+            w: "full",
+            placeholder: recent.length ? `e.g. ${recent.join(" ")}` : "@tag1 @tag2",
+          }),
+          ui.row({ gap: 8 }, [
+            ui.spacer(),
+            ui.button({ text: "Cancel", variant: "ghost", onPress: view.Handler(() => Dialog.Close()) }),
+            ui.button({ text: "Add task", onPress: view.Handler(() => void saveAddTask()) }),
+          ]),
+        ])
+      }),
   })
 
   ctx.AddPanel({
